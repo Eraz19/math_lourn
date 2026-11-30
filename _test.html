@@ -1,0 +1,138 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="css/style.css"></head>
+<body style="width:1200px">
+<header class="topbar"><nav><a href="#/">Carte</a><a href="#/parcours">Parcours</a></nav><div class="stats" id="globalStats"></div></header>
+<main id="app"></main>
+<pre id="out"></pre>
+<script>window.__errs = []; window.addEventListener('error', e => __errs.push('ERR ' + e.message + ' @' + (e.filename||'').split('/').pop() + ':' + e.lineno));</script>
+<script src="js/core.js"></script>
+<script src="js/game.js"></script>
+<script src="js/concepts/fractions.js"></script>
+<script src="js/concepts/puissances.js"></script>
+<script src="js/concepts/equations.js"></script>
+<script src="js/concepts/probas.js"></script>
+<script src="js/concepts/fonctions.js"></script>
+<script src="js/concepts/vecteurs.js"></script>
+<script src="js/concepts/matrices.js"></script>
+<script src="js/concepts/trigo.js"></script>
+<script src="js/concepts/quadratique.js"></script>
+<script src="js/concepts/explog.js"></script>
+<script src="js/concepts/suites.js"></script>
+<script src="js/concepts/complexes.js"></script>
+<script src="js/concepts/derivees.js"></script>
+<script src="js/concepts/integrales.js"></script>
+<script src="js/map.js"></script>
+<script src="js/placement.js"></script>
+<script src="js/sandbox.js"></script>
+<script src="js/tools/rotation.js"></script>
+<script src="js/app.js"></script>
+<script>
+(async () => {
+  const saved = localStorage.getItem(ML.progress.key), savedPlacement = localStorage.getItem(ML.placementKey);
+  ML.progress.data = {};
+  const log = [];
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  log.push('concepts: ' + ML.concepts.length);
+  // parseNum
+  const pn = { '3/4': .75, '0,75': .75, '75%': .75, '-2': -2, 'π/3': Math.PI/3, '2pi': 2*Math.PI, '√2/2': Math.SQRT1_2, '−√3/2': -Math.sqrt(3)/2, 'abc': NaN, '-π': -Math.PI };
+  for (const [s, v] of Object.entries(pn)) { const r = ML.parseNum(s); if (!(Number.isNaN(v) ? Number.isNaN(r) : Math.abs(r - v) < 1e-9)) log.push('parseNum FAIL ' + s + ' -> ' + r); }
+  // prereq ids
+  for (const c of ML.concepts) for (const p of c.prereqs) if (!ML.byId[p.id]) log.push('bad prereq ' + c.id + '->' + p.id);
+  // generators
+  const box = document.createElement('div'); box.style.width = '600px'; document.body.append(box);
+  for (const c of ML.concepts) {
+    let bad = 0;
+    for (let i = 0; i < 400; i++) {
+      const d = (i % 10) / 9;
+      try {
+        const q = c.game.generate(d);
+        const err = m => { if (bad++ < 4) log.push(`${c.id} d=${d.toFixed(2)}: ${m} | ${q.prompt.replace(/<[^>]+>/g,'').slice(0,90)}`); };
+        if (typeof q.prompt !== 'string' || /undefined|NaN/.test(q.prompt)) err('prompt has undefined/NaN');
+        if (q.explain && /undefined|NaN/.test(q.explain)) err('explain has undefined/NaN: ' + q.explain.replace(/<[^>]+>/g,'').slice(0,80));
+        if (q.type === 'choice') {
+          if (!Array.isArray(q.choices) || q.choices.length < 2) err('no choices');
+          else if (!(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.choices.length)) err('bad answer index ' + q.answer);
+          else if (new Set(q.choices).size !== q.choices.length) err('duplicate choices ' + q.choices.join(' | ').replace(/<[^>]+>/g,''));
+          if (q.choices && q.choices.some(x => /undefined|NaN/.test(x))) err('choice undefined');
+        } else if (q.type === 'number') {
+          if (!q.check && !Number.isFinite(q.answer)) err('answer not finite ' + q.answer);
+          if (!q.check && Number.isFinite(q.answer)) {
+            // la réponse formatée à la française doit être acceptée
+            const s = ML.fmt(q.answer, 6);
+            if (Math.abs(ML.parseNum(s) - q.answer) > (q.tol ?? 1e-6)) err('formatted answer rejected: ' + s + ' vs ' + q.answer);
+          }
+        } else err('bad type ' + q.type);
+        if (q.render && i < 20) { box.innerHTML = ''; q.render(box); }
+      } catch (e) { if (bad++ < 4) log.push(`${c.id} THROW ${e.message} ${e.stack.split('\n')[1]}`); }
+    }
+  }
+  await sleep(100);
+  ML.runGameCleanups();
+  // pages
+  for (const c of ML.concepts) {
+    location.hash = '#/c/' + c.id; await sleep(150);
+    const presets = [...document.querySelectorAll('.theory [data-preset]')];
+    for (const b of presets) { b.click(); await sleep(60); }
+    await sleep(400);
+    document.querySelector('.tabs button[data-tab=play]').click(); await sleep(50);
+    document.querySelector('.game-intro .btn').click(); await sleep(50);
+    for (let k = 0; k < 10; k++) {
+      const ch = document.querySelector('.game-answer .btn.choice');
+      if (ch) ch.click(); else { const inp = document.querySelector('.num-input'); inp.value = '1'; document.querySelector('.game-answer .btn').click(); }
+      await sleep(20);
+      document.querySelector('.fb-actions .btn').click(); await sleep(20);
+    }
+    if (!document.querySelector('.game-end')) log.push(c.id + ': game did not finish');
+    document.querySelector('.tabs button[data-tab=links]').click();
+    const cv = document.querySelector('.viz-canvas');
+    if (!cv || cv.width < 10) log.push(c.id + ': viz canvas missing/size ' + (cv && cv.width));
+  }
+  location.hash = '#/'; await sleep(200);
+  log.push('map nodes: ' + document.querySelectorAll('.node').length + ', edges: ' + document.querySelectorAll('.edge').length);
+  document.querySelector('.node').dispatchEvent(new MouseEvent('click', { bubbles: true })); await sleep(50);
+  location.hash = '#/parcours'; await sleep(200);
+  log.push('path cards: ' + document.querySelectorAll('.path-card').length);
+
+  // Bac à sable : chaque outil s'affiche et tous ses boutons ▶ fonctionnent
+  location.hash = '#/sandbox'; await sleep(150);
+  log.push('sandbox tools: ' + document.querySelectorAll('.path-card').length + '/' + ML.tools.length);
+  for (const t of ML.tools) {
+    location.hash = '#/sandbox/' + t.id; await sleep(200);
+    if (!document.querySelector('.tool-explain').hidden) log.push(t.id + ': explanations should be hidden by default');
+    document.getElementById('explainBtn').click(); await sleep(50);
+    if (document.querySelector('.tool-explain').hidden) log.push(t.id + ': explain button does not show explanations');
+    for (const b of document.querySelectorAll('.tool-explain [data-preset]')) { b.click(); await sleep(80); }
+    document.querySelectorAll('.tool-main .btn, .tool-main .seg button, .tool-main input[type=checkbox]').forEach(b => b.click());
+    await sleep(1000);
+    const cv = document.querySelector('.tool-main .viz-canvas');
+    if (!cv || cv.width < 10) log.push(t.id + ': tool canvas missing');
+    if (/NaN|undefined/.test(document.querySelector('.tool-main').textContent)) log.push(t.id + ': tool panel has NaN/undefined');
+  }
+
+  // Évaluation 1 : tout en « Je ne sais pas » → rien de validé, les dépendants sont bloqués
+  ML.progress.data = {};
+  const runPlacement = async answer => {
+    location.hash = '#/evaluation'; await sleep(150);
+    document.getElementById('placeGo').click(); await sleep(30);
+    for (let k = 0; k < 200 && !document.querySelector('.place-summary'); k++) { answer(); await sleep(15); }
+    return document.querySelector('.place-summary');
+  };
+  if (!await runPlacement(() => [...document.querySelectorAll('.place-actions .btn')][0].click())) log.push('placement (je ne sais pas) did not finish');
+  const placed1 = ML.concepts.filter(c => ML.progress.status(c.id) === 'mastered').length;
+  log.push('placement fail-all: mastered=' + placed1 + ', locked rows=' + document.querySelectorAll('.place-row .pill.st-new').length + ', mistakes=' + document.querySelectorAll('.mistake').length);
+
+  // Évaluation 2 : questions remplacées par un QCM trivial, on répond juste → tout est validé
+  const gens = ML.concepts.map(c => c.game.generate);
+  ML.concepts.forEach(c => { c.game.generate = () => ({ type: 'choice', prompt: 'Test ' + Math.random(), choices: ['bon', 'faux'], answer: 0, explain: '' }); });
+  ML.progress.data = {};
+  if (!await runPlacement(() => document.querySelector('.game-answer .btn.choice').click())) log.push('placement (all correct) did not finish');
+  ML.concepts.forEach((c, k) => { c.game.generate = gens[k]; });
+  log.push('placement pass-all: mastered=' + ML.concepts.filter(c => ML.progress.status(c.id) === 'mastered').length + '/' + ML.concepts.length);
+  // remet la progression réelle de l'utilisateur
+  if (saved == null) localStorage.removeItem(ML.progress.key); else localStorage.setItem(ML.progress.key, saved);
+  if (savedPlacement == null) localStorage.removeItem(ML.placementKey); else localStorage.setItem(ML.placementKey, savedPlacement);
+  document.getElementById('out').textContent = 'RESULT\n' + log.concat(__errs).join('\n') + '\nEND';
+  document.title = 'DONE';
+})();
+</script>
+</body></html>
